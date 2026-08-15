@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SOUND DECK v2 - Podcast Audio Playback</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;700;800&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
+    --bg: #0d0d11;
+    --strip-bg: linear-gradient(180deg, #1c1c20 0%, #141418 100%);
+  }
+  body {
+    background: linear-gradient(165deg, #0c0c10 0%, #111116 50%, #0e0e13 100%);
+    font-family: var(--mono);
+    color: #fff;
+    min-height: 100vh;
+    padding: 20px 12px;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* Header */
+  .header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; padding: 0 4px; flex-wrap: wrap; gap: 12px; }
+  .logo { font-size: 18px; font-weight: 800; letter-spacing: 2.5px; background: linear-gradient(90deg, #E85D3A, #C76BE8, #3A8FE8); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  .sub { font-size: 7px; color: rgba(255,255,255,0.22); letter-spacing: 1.5px; margin-top: 2px; }
+  .ver { font-size: 8px; color: rgba(255,255,255,0.2); letter-spacing: 1px; margin-left: 8px; }
+  .header-right { display: flex; align-items: center; gap: 14px; }
+
+  .btn-stop-all {
+    padding: 7px 14px; font-size: 10px; font-weight: 700; border-radius: 6px;
+    border: 1px solid rgba(232,58,58,0.22); background: rgba(232,58,58,0.07);
+    color: #E83A3A; cursor: pointer; letter-spacing: 1px; font-family: var(--mono);
+    transition: all 0.15s;
+  }
+  .btn-stop-all:hover { background: rgba(232,58,58,0.15); }
+
+  .master { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  .master label { font-size: 7px; color: rgba(255,255,255,0.28); letter-spacing: 1.5px; }
+  .master input[type=range] { width: 75px; accent-color: #888; }
+  .master .db { font-size: 9px; color: rgba(255,255,255,0.45); }
+
+  /* Channel grid */
+  .channels { display: flex; gap: 9px; overflow-x: auto; padding-bottom: 8px; justify-content: center; flex-wrap: wrap; }
+
+  /* Strip */
+  .strip {
+    background: var(--strip-bg); border-radius: 14px; padding: 13px 10px;
+    display: flex; flex-direction: column; align-items: center; gap: 7px;
+    border: 1px solid rgba(255,255,255,0.05);
+    min-width: 122px; flex: 1 1 122px; max-width: 172px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+    transition: border-color 0.3s, box-shadow 0.3s;
+  }
+  .strip.playing { box-shadow: 0 0 22px var(--glow), 0 4px 20px rgba(0,0,0,0.3); }
+
+  .on-air { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,0.06); transition: all 0.3s; }
+  .strip.playing .on-air { box-shadow: 0 0 8px var(--ch-color); }
+
+  .ch-label { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 1.2px; text-align: center; line-height: 1.3; }
+  .bgm-indicator { font-size: 7px; color: rgba(255,255,255,0.15); letter-spacing: 0.5px; }
+  .bgm-indicator.active { color: #E8C73A; }
+
+  .file-label {
+    font-size: 8px; cursor: pointer; padding: 3px 6px; border-radius: 4px;
+    text-align: center; width: 100%; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; font-family: var(--mono); transition: all 0.2s;
+  }
+  .file-label input { display: none; }
+
+  /* Progress bar */
+  .progress-wrap { width: 100%; height: 5px; background: rgba(255,255,255,0.05); border-radius: 3px; cursor: pointer; overflow: hidden; }
+  .progress-fill { height: 100%; border-radius: 3px; transition: width 0.12s linear; }
+
+  .time-display { font-size: 9px; color: rgba(255,255,255,0.3); }
+
+  /* Knobs */
+  .knobs { display: flex; gap: 14px; }
+  .knob-wrap { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  .knob-label { font-size: 8px; color: rgba(255,255,255,0.4); text-transform: uppercase; letter-spacing: 0.4px; }
+  .knob {
+    width: 33px; height: 33px; border-radius: 50%;
+    background: radial-gradient(circle at 38% 33%, #333, #181818);
+    border: 2px solid rgba(255,255,255,0.07); cursor: ns-resize; position: relative;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+  }
+  .knob-pointer { position: absolute; top: 3px; left: 50%; width: 2px; height: 10px; border-radius: 1px; transform-origin: bottom center; }
+  .knob-value { font-size: 9px; color: rgba(255,255,255,0.55); }
+
+  /* Fader area */
+  .fader-area { display: flex; gap: 5px; align-items: stretch; height: 120px; width: 100%; }
+  .meter { display: flex; flex-direction: column-reverse; gap: 1.5px; height: 100%; width: 5px; }
+  .meter-seg { flex: 1; border-radius: 1px; transition: opacity 0.06s; }
+  .fader-center { flex: 1; display: flex; justify-content: center; }
+  .fader-center input[type=range] { writing-mode: vertical-lr; direction: rtl; height: 100%; cursor: pointer; }
+
+  .db-display {
+    font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.75);
+    background: rgba(0,0,0,0.4); padding: 2px 7px; border-radius: 4px;
+    min-width: 52px; text-align: center;
+  }
+  .db-display.muted { color: rgba(255,255,255,0.2); text-decoration: line-through; }
+
+  /* Buttons */
+  .transport { display: flex; gap: 3px; flex-wrap: wrap; justify-content: center; }
+  .cue-row { display: flex; gap: 3px; }
+  .toggle-row { display: flex; gap: 4px; }
+
+  .btn {
+    font-size: 9px; font-weight: 700; border-radius: 5px; border: none;
+    cursor: pointer; font-family: var(--mono); transition: all 0.12s; letter-spacing: 0.3px;
+  }
+  .btn:hover { filter: brightness(1.2); }
+  .btn-fi { padding: 4px 7px; }
+  .btn-play { padding: 4px 10px; font-size: 11px; }
+  .btn-fo { padding: 4px 7px; }
+  .btn-sm { padding: 3px 7px; background: rgba(255,255,255,0.04); color: rgba(255,255,255,0.4); }
+  .btn-toggle { width: 28px; height: 21px; font-size: 9px; background: rgba(255,255,255,0.03); color: rgba(255,255,255,0.25); }
+  .btn-loop { width: 30px; height: 21px; font-size: 10px; border: 1px solid transparent; }
+
+  /* Workflow */
+  .workflow {
+    margin: 18px auto 0; max-width: 620px;
+    background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 10px; padding: 12px 16px;
+  }
+  .workflow-title { font-size: 9px; font-weight: 700; color: rgba(255,255,255,0.4); letter-spacing: 1.5px; margin-bottom: 8px; }
+  .workflow-body { font-size: 9px; color: rgba(255,255,255,0.3); line-height: 2.1; }
+
+  .footer { text-align: center; margin-top: 14px; font-size: 7px; color: rgba(255,255,255,0.15); letter-spacing: 1px; line-height: 1.8; }
+
+  /* Offline note */
+  .offline-note {
+    text-align: center; margin-bottom: 14px; padding: 8px 12px;
+    background: rgba(62,166,255,0.06); border: 1px solid rgba(62,166,255,0.15);
+    border-radius: 8px; font-size: 8px; color: rgba(62,166,255,0.6); letter-spacing: 0.5px;
+  }
+
+  /* Selected channel */
+  .strip.selected { outline: 2px solid rgba(255,255,255,0.25); outline-offset: -2px; }
+
+  /* Key flash overlay */
+  .key-flash {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%);
+    font-size: 24px; font-weight: 800; font-family: var(--mono);
+    color: #fff; background: rgba(0,0,0,0.75); padding: 12px 24px;
+    border-radius: 12px; pointer-events: none; z-index: 999;
+    opacity: 0; transition: opacity 0.12s;
+    letter-spacing: 2px;
+  }
+  .key-flash.show { opacity: 1; }
+
+  /* Shortcut guide */
+  .shortcut-guide {
+    margin: 14px auto 0; max-width: 620px;
+    background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 10px; padding: 12px 16px;
+  }
+  .sg-title { font-size: 9px; font-weight: 700; color: rgba(255,255,255,0.4); letter-spacing: 1.5px; margin-bottom: 10px; }
+  .sg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 20px; }
+  .sg-row { display: flex; align-items: center; gap: 8px; font-size: 9px; color: rgba(255,255,255,0.3); line-height: 2; }
+  .kbd {
+    display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 9px;
+    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.12);
+    color: rgba(255,255,255,0.6); font-family: var(--mono); min-width: 22px; text-align: center;
+    font-weight: 700;
+  }
+</style>
+</head>
+<body>
+
+<div class="offline-note">✦ 完全オフライン動作 ─ ブラウザだけで動きます（インターネット不要）</div>
+
+<div class="header">
+  <div>
+    <div style="display:flex;align-items:baseline;">
+      <span class="logo">SOUND DECK</span>
+      <span class="ver">v2.0</span>
+    </div>
+    <div class="sub">PODCAST AUDIO PLAYBACK ─ BGM・BRIDGE・JINGLE</div>
+  </div>
+  <div class="header-right">
+    <button class="btn-stop-all" onclick="stopAll()">■ ALL STOP</button>
+    <div class="master">
+      <label>MASTER OUT</label>
+      <input type="range" min="0" max="1" step="0.01" value="0.85" oninput="setMaster(this.value)">
+      <span class="db" id="master-db">-1.4 dB</span>
+    </div>
+  </div>
+</div>
+
+<div class="channels" id="channels"></div>
+
+<div class="workflow">
+  <div class="workflow-title">💡 運用フロー例</div>
+  <div class="workflow-body">
+    <span style="color:#E85D3A">①</span> Opening ▶FI で番組スタート → FO⏹ でフェードアウト<br>
+    <span style="color:#3A8FE8">②</span> BGM-A ▶FI でトークBGM開始（↻ループON）<br>
+    <span style="color:#5CE83A">③</span> 話題転換時 → Bridge/SE ▶ でジングル → BGM-A を FO⏹<br>
+    <span style="color:#3AB8E8">④</span> BGM-B ▶FI で新しいBGM開始<br>
+    <span style="color:#C76BE8">⑤</span> Ending ▶FI で締め → FO⏹ で番組終了
+  </div>
+</div>
+
+<div class="shortcut-guide">
+  <div class="sg-title">⌨ キーボードショートカット</div>
+  <div class="sg-grid">
+    <div class="sg-row"><span class="kbd">1</span>〜<span class="kbd">5</span> 再生 / 一時停止</div>
+    <div class="sg-row"><span class="kbd">Shift</span>+<span class="kbd">1</span>〜<span class="kbd">5</span> フェードイン再生</div>
+    <div class="sg-row"><span class="kbd">Ctrl</span>+<span class="kbd">1</span>〜<span class="kbd">5</span> フェードアウト停止</div>
+    <div class="sg-row"><span class="kbd">↑</span><span class="kbd">↓</span> 選択CHの音量 ±5%</div>
+    <div class="sg-row"><span class="kbd">Space</span> ALL STOP（全停止）</div>
+    <div class="sg-row"><span class="kbd">Q</span>〜<span class="kbd">T</span> CH 1〜5 を選択</div>
+    <div class="sg-row"><span class="kbd">M</span> 選択CHをミュート</div>
+    <div class="sg-row"><span class="kbd">L</span> 選択CHのループ切替</div>
+  </div>
+</div>
+
+<div id="key-flash" class="key-flash"></div>
+
+<div class="footer">
+  OBS「アプリケーション音声キャプチャ」でブラウザ音声を取り込み ─ マイクはAG03で管理
+</div>
+
+<script>
+const CHANNELS = [
+  { id:1, label:"Opening",     color:"#E85D3A", volume:0.7, fadeIn:2.0, fadeOut:3.0, loop:false },
+  { id:2, label:"BGM - A",     color:"#3A8FE8", volume:0.35, fadeIn:1.5, fadeOut:2.0, loop:true  },
+  { id:3, label:"Bridge / SE", color:"#5CE83A", volume:0.8, fadeIn:0.2, fadeOut:0.3, loop:false },
+  { id:4, label:"BGM - B",     color:"#3AB8E8", volume:0.35, fadeIn:1.5, fadeOut:2.0, loop:true  },
+  { id:5, label:"Ending",      color:"#C76BE8", volume:0.7, fadeIn:1.0, fadeOut:4.0, loop:false },
+];
+
+const state = {};
+let masterVol = 0.85;
+
+function dbFromLinear(v) { return v <= 0 ? "-∞" : (20 * Math.log10(v)).toFixed(1); }
+function formatTime(s) { if(!s||isNaN(s)) return "0:00"; return Math.floor(s/60)+":"+Math.floor(s%60).toString().padStart(2,"0"); }
+
+function setMaster(v) {
+  masterVol = parseFloat(v);
+  document.getElementById("master-db").textContent = dbFromLinear(masterVol) + " dB";
+  Object.values(state).forEach(s => { if(s.gainNode) s.gainNode.gain.value = s.muted ? 0 : s.volume * masterVol; });
+}
+
+function stopAll() {
+  Object.values(state).forEach(s => { stopChannel(s); });
+}
+
+function stopChannel(s) {
+  if(s.audio) { s.audio.pause(); s.audio.currentTime = 0; }
+  if(s.fadeGain) { s.fadeGain.gain.cancelScheduledValues(0); s.fadeGain.gain.value = 1; }
+  s.playing = false;
+  s.currentTime = 0;
+  updateStripUI(s);
+}
+
+function initAudioGraph(s) {
+  if(s.ctx) return;
+  s.ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const src = s.ctx.createMediaElementSource(s.audio);
+  s.gainNode = s.ctx.createGain();
+  s.fadeGain = s.ctx.createGain();
+  s.analyser = s.ctx.createAnalyser();
+  s.analyser.fftSize = 256;
+  src.connect(s.gainNode).connect(s.fadeGain).connect(s.analyser).connect(s.ctx.destination);
+  s.gainNode.gain.value = s.muted ? 0 : s.volume * masterVol;
+}
+
+function doFade(s, type) {
+  if(!s.fadeGain || !s.ctx) return;
+  const dur = type === "in" ? s.fadeIn : s.fadeOut;
+  s.fadeGain.gain.cancelScheduledValues(s.ctx.currentTime);
+  if(type === "in") {
+    s.fadeGain.gain.setValueAtTime(0.001, s.ctx.currentTime);
+    s.fadeGain.gain.linearRampToValueAtTime(1, s.ctx.currentTime + dur);
+  } else {
+    s.fadeGain.gain.setValueAtTime(s.fadeGain.gain.value, s.ctx.currentTime);
+    s.fadeGain.gain.linearRampToValueAtTime(0.001, s.ctx.currentTime + dur);
+  }
+}
+
+function playChannel(s, withFade) {
+  if(!s.audio || !s.file) return;
+  initAudioGraph(s);
+  if(s.ctx.state === "suspended") s.ctx.resume();
+  if(s.fadeGain && !withFade) s.fadeGain.gain.value = 1;
+  s.audio.play();
+  if(withFade && s.fadeIn > 0) doFade(s, "in");
+  s.playing = true;
+  updateStripUI(s);
+  updateBgmIndicators();
+}
+
+function pauseChannel(s) {
+  if(s.audio) s.audio.pause();
+  s.playing = false;
+  updateStripUI(s);
+  updateBgmIndicators();
+}
+
+function fadeOutStop(s) {
+  if(!s.playing) return;
+  doFade(s, "out");
+  setTimeout(() => { stopChannel(s); updateBgmIndicators(); }, s.fadeOut * 1000);
+}
+
+function updateBgmIndicators() {
+  const a = state[2], b = state[4];
+  if(!a || !b) return;
+  const indA = document.getElementById("bgm-ind-2");
+  const indB = document.getElementById("bgm-ind-4");
+  if(indA) { indA.textContent = b.playing ? "● BGM-B ON AIR" : "─"; indA.className = "bgm-indicator" + (b.playing ? " active" : ""); }
+  if(indB) { indB.textContent = a.playing ? "● BGM-A ON AIR" : "─"; indB.className = "bgm-indicator" + (a.playing ? " active" : ""); }
+}
+
+function updateStripUI(s) {
+  const el = document.getElementById("strip-" + s.id);
+  if(!el) return;
+  el.className = "strip" + (s.playing ? " playing" : "");
+  el.style.borderColor = s.playing ? s.color + "30" : "rgba(255,255,255,0.05)";
+  el.style.setProperty("--glow", s.color + "0d");
+
+  const onAir = el.querySelector(".on-air");
+  if(onAir) onAir.style.background = s.playing ? s.color : "rgba(255,255,255,0.06)";
+
+  const playBtn = document.getElementById("play-" + s.id);
+  if(playBtn) {
+    playBtn.textContent = s.playing ? "⏸" : "▶";
+    playBtn.style.background = s.playing ? s.color + "30" : "rgba(255,255,255,0.06)";
+    playBtn.style.color = s.playing ? s.color : "rgba(255,255,255,0.45)";
+    playBtn.style.boxShadow = s.playing ? "0 0 10px " + s.color + "12" : "none";
+  }
+
+  const dbEl = document.getElementById("db-" + s.id);
+  if(dbEl) {
+    const eff = s.muted || (soloActive() && !s.solo);
+    dbEl.textContent = dbFromLinear(s.volume) + " dB";
+    dbEl.className = "db-display" + (eff ? " muted" : "");
+  }
+
+  const muteBtn = document.getElementById("mute-" + s.id);
+  if(muteBtn) { muteBtn.style.background = s.muted ? "#E83A3A" : "rgba(255,255,255,0.03)"; muteBtn.style.color = s.muted ? "#fff" : "rgba(255,255,255,0.25)"; }
+
+  const soloBtn = document.getElementById("solo-" + s.id);
+  if(soloBtn) { soloBtn.style.background = s.solo ? "#E8C73A" : "rgba(255,255,255,0.03)"; soloBtn.style.color = s.solo ? "#1a1a1a" : "rgba(255,255,255,0.25)"; }
+
+  const loopBtn = document.getElementById("loop-" + s.id);
+  if(loopBtn) { loopBtn.style.background = s.loop ? s.color + "28" : "rgba(255,255,255,0.03)"; loopBtn.style.color = s.loop ? s.color : "rgba(255,255,255,0.25)"; loopBtn.style.borderColor = s.loop ? s.color + "35" : "transparent"; }
+}
+
+function soloActive() { return Object.values(state).some(s => s.solo); }
+
+function applyGains() {
+  const sa = soloActive();
+  Object.values(state).forEach(s => {
+    if(!s.gainNode) return;
+    const eff = s.muted || (sa && !s.solo);
+    s.gainNode.gain.value = eff ? 0 : s.volume * masterVol;
+  });
+}
+
+function buildMeter(color) {
+  const seg = 22;
+  let html = '<div class="meter">';
+  for(let i = 0; i < seg; i++) {
+    let c = color;
+    if(i >= seg * 0.85) c = "#E83A3A";
+    else if(i >= seg * 0.7) c = "#E8C73A";
+    html += `<div class="meter-seg" data-idx="${i}" data-color="${c}" style="flex:1;border-radius:1px;background:rgba(255,255,255,0.04);opacity:0.2;"></div>`;
+  }
+  html += '</div>';
+  return html;
+}
+
+function buildStrip(ch) {
+  const isBgm = ch.id === 2 || ch.id === 4;
+  return `
+  <div class="strip" id="strip-${ch.id}" style="--ch-color:${ch.color}">
+    <div class="on-air"></div>
+    <div class="ch-label" style="color:${ch.color};text-shadow:0 0 12px ${ch.color}20">${ch.label}</div>
+    ${isBgm ? `<div class="bgm-indicator" id="bgm-ind-${ch.id}">─</div>` : ''}
+    <label class="file-label" id="filelabel-${ch.id}" style="color:${ch.color}80;background:${ch.color}0d;border:1px dashed ${ch.color}30">
+      ＋ ファイル選択
+      <input type="file" accept="audio/*" onchange="loadFile(${ch.id}, this)">
+    </label>
+    <div class="progress-wrap" onclick="seekChannel(${ch.id}, event)" id="progress-${ch.id}">
+      <div class="progress-fill" id="progfill-${ch.id}" style="width:0%;background:linear-gradient(90deg,${ch.color}70,${ch.color})"></div>
+    </div>
+    <div class="time-display" id="time-${ch.id}">0:00 / 0:00</div>
+    <div class="knobs">
+      <div class="knob-wrap">
+        <span class="knob-label">F.In</span>
+        <div class="knob" onpointerdown="knobDown(event,${ch.id},'fadeIn')" id="knob-fi-${ch.id}">
+          <div class="knob-pointer" id="knobptr-fi-${ch.id}" style="background:${ch.color};box-shadow:0 0 6px ${ch.color}50"></div>
+        </div>
+        <span class="knob-value" id="knobval-fi-${ch.id}">${ch.fadeIn.toFixed(1)}s</span>
+      </div>
+      <div class="knob-wrap">
+        <span class="knob-label">F.Out</span>
+        <div class="knob" onpointerdown="knobDown(event,${ch.id},'fadeOut')" id="knob-fo-${ch.id}">
+          <div class="knob-pointer" id="knobptr-fo-${ch.id}" style="background:${ch.color};box-shadow:0 0 6px ${ch.color}50"></div>
+        </div>
+        <span class="knob-value" id="knobval-fo-${ch.id}">${ch.fadeOut.toFixed(1)}s</span>
+      </div>
+    </div>
+    <div class="fader-area">
+      ${buildMeter(ch.color)}
+      <div class="fader-center">
+        <input type="range" min="0" max="1" step="0.01" value="${ch.volume}" style="accent-color:${ch.color}" oninput="setVolume(${ch.id}, this.value)">
+      </div>
+      ${buildMeter(ch.color)}
+    </div>
+    <div class="db-display" id="db-${ch.id}">${dbFromLinear(ch.volume)} dB</div>
+    <div class="transport">
+      <button class="btn btn-fi" style="background:linear-gradient(135deg,${ch.color}22,${ch.color}0d);color:${ch.color}" onclick="fadeInPlay(${ch.id})">▶FI</button>
+      <button class="btn btn-play" id="play-${ch.id}" style="background:rgba(255,255,255,0.06);color:rgba(255,255,255,0.45)" onclick="togglePlay(${ch.id})">▶</button>
+      <button class="btn btn-fo" style="background:linear-gradient(135deg,${ch.color}0d,${ch.color}22);color:${ch.color}" onclick="fadeOutStop(state[${ch.id}])">FO⏹</button>
+    </div>
+    <div class="cue-row">
+      <button class="btn btn-sm" onclick="cueChannel(${ch.id})">⏮CUE</button>
+      <button class="btn btn-sm" onclick="stopChannel(state[${ch.id}]);updateBgmIndicators()">■STOP</button>
+    </div>
+    <div class="toggle-row">
+      <button class="btn btn-loop" id="loop-${ch.id}" style="background:${ch.loop ? ch.color+'28' : 'rgba(255,255,255,0.03)'};color:${ch.loop ? ch.color : 'rgba(255,255,255,0.25)'};border:1px solid ${ch.loop ? ch.color+'35' : 'transparent'}" onclick="toggleLoop(${ch.id})">↻</button>
+      <button class="btn btn-toggle" id="mute-${ch.id}" onclick="toggleMute(${ch.id})">M</button>
+      <button class="btn btn-toggle" id="solo-${ch.id}" onclick="toggleSolo(${ch.id})">S</button>
+    </div>
+  </div>`;
+}
+
+function init() {
+  const container = document.getElementById("channels");
+  container.innerHTML = CHANNELS.map(ch => buildStrip(ch)).join("");
+
+  CHANNELS.forEach(ch => {
+    const audio = new Audio();
+    audio.crossOrigin = "anonymous";
+    audio.loop = ch.loop;
+    state[ch.id] = {
+      id: ch.id, color: ch.color, audio,
+      file: null, volume: ch.volume, fadeIn: ch.fadeIn, fadeOut: ch.fadeOut,
+      loop: ch.loop, muted: false, solo: false, playing: false, currentTime: 0, duration: 0,
+      ctx: null, gainNode: null, fadeGain: null, analyser: null,
+    };
+    audio.addEventListener("ended", () => {
+      if(!audio.loop) { state[ch.id].playing = false; state[ch.id].currentTime = 0; updateStripUI(state[ch.id]); updateBgmIndicators(); }
+    });
+    updateKnobAngle(ch.id, "fadeIn");
+    updateKnobAngle(ch.id, "fadeOut");
+  });
+
+  // Time + meter updater
+  setInterval(() => {
+    Object.values(state).forEach(s => {
+      if(s.audio && s.playing) {
+        s.currentTime = s.audio.currentTime;
+        const timeEl = document.getElementById("time-" + s.id);
+        if(timeEl) timeEl.textContent = formatTime(s.currentTime) + " / " + formatTime(s.duration);
+        const pct = s.duration > 0 ? (s.currentTime / s.duration) * 100 : 0;
+        const fill = document.getElementById("progfill-" + s.id);
+        if(fill) fill.style.width = pct + "%";
+      }
+      // Meter
+      if(s.analyser) {
+        const data = new Uint8Array(s.analyser.frequencyBinCount);
+        s.analyser.getByteFrequencyData(data);
+        const eff = s.muted || (soloActive() && !s.solo);
+        const level = eff ? 0 : (data.reduce((a,b) => a+b, 0) / data.length / 255) * s.volume;
+        const strip = document.getElementById("strip-" + s.id);
+        if(strip) {
+          const meters = strip.querySelectorAll(".meter");
+          meters.forEach((m, mi) => {
+            const segs = m.querySelectorAll(".meter-seg");
+            const total = segs.length;
+            const lev = mi === 0 ? level : level * 0.8;
+            segs.forEach((seg, i) => {
+              const on = lev > i / total;
+              seg.style.background = on ? seg.dataset.color : "rgba(255,255,255,0.04)";
+              seg.style.opacity = on ? (0.6 + 0.4 * (i / total)) : "0.2";
+            });
+          });
+        }
+      }
+    });
+  }, 100);
+}
+
+function loadFile(id, input) {
+  const f = input.files?.[0];
+  if(!f) return;
+  const s = state[id];
+  const url = URL.createObjectURL(f);
+  s.audio.src = url;
+  s.audio.load();
+  s.audio.loop = s.loop;
+  s.file = f.name;
+  s.audio.onloadedmetadata = () => {
+    s.duration = s.audio.duration;
+    s.currentTime = 0;
+    s.playing = false;
+    const lbl = document.getElementById("filelabel-" + id);
+    if(lbl) { lbl.childNodes[0].textContent = f.name; lbl.style.color = "rgba(255,255,255,0.45)"; lbl.style.background = "rgba(255,255,255,0.03)"; lbl.style.borderColor = "rgba(255,255,255,0.07)"; }
+    const timeEl = document.getElementById("time-" + id);
+    if(timeEl) timeEl.textContent = "0:00 / " + formatTime(s.duration);
+  };
+}
+
+function setVolume(id, v) {
+  const s = state[id];
+  s.volume = parseFloat(v);
+  if(s.gainNode) s.gainNode.gain.value = s.muted ? 0 : s.volume * masterVol;
+  const dbEl = document.getElementById("db-" + id);
+  if(dbEl) dbEl.textContent = dbFromLinear(s.volume) + " dB";
+}
+
+function togglePlay(id) {
+  const s = state[id];
+  if(s.playing) pauseChannel(s); else playChannel(s, false);
+}
+
+function fadeInPlay(id) {
+  const s = state[id];
+  if(!s.playing) playChannel(s, true); else doFade(s, "in");
+}
+
+function cueChannel(id) {
+  const s = state[id];
+  if(s.audio && s.file) { s.audio.currentTime = 0; s.currentTime = 0; }
+}
+
+function toggleLoop(id) {
+  const s = state[id];
+  s.loop = !s.loop;
+  if(s.audio) s.audio.loop = s.loop;
+  updateStripUI(s);
+}
+
+function toggleMute(id) {
+  const s = state[id];
+  s.muted = !s.muted;
+  applyGains();
+  updateStripUI(s);
+}
+
+function toggleSolo(id) {
+  const s = state[id];
+  s.solo = !s.solo;
+  applyGains();
+  Object.values(state).forEach(ss => updateStripUI(ss));
+}
+
+function seekChannel(id, e) {
+  const s = state[id];
+  if(!s.audio || !s.duration) return;
+  const bar = document.getElementById("progress-" + id);
+  const rect = bar.getBoundingClientRect();
+  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  s.audio.currentTime = ratio * s.duration;
+  s.currentTime = s.audio.currentTime;
+}
+
+// Knob drag
+let knobDrag = null;
+function knobDown(e, id, prop) {
+  e.target.setPointerCapture(e.pointerId);
+  knobDrag = { id, prop, startY: e.clientY, startVal: state[id][prop] };
+}
+document.addEventListener("pointermove", (e) => {
+  if(!knobDrag) return;
+  const { id, prop, startY, startVal } = knobDrag;
+  const delta = (startY - e.clientY) * (10 / 150);
+  const v = Math.round(Math.min(10, Math.max(0, startVal + delta)) * 10) / 10;
+  state[id][prop] = v;
+  const key = prop === "fadeIn" ? "fi" : "fo";
+  const valEl = document.getElementById("knobval-" + key + "-" + id);
+  if(valEl) valEl.textContent = v.toFixed(1) + "s";
+  updateKnobAngle(id, prop);
+});
+document.addEventListener("pointerup", () => { knobDrag = null; });
+
+function updateKnobAngle(id, prop) {
+  const v = state[id][prop];
+  const angle = (v / 10) * 270 - 135;
+  const key = prop === "fadeIn" ? "fi" : "fo";
+  const ptr = document.getElementById("knobptr-" + key + "-" + id);
+  if(ptr) ptr.style.transform = `translateX(-50%) rotate(${angle}deg)`;
+}
+
+// ─── Keyboard Shortcuts ───
+let selectedCh = 1;
+const KEY_TO_CH = { "1":1, "2":2, "3":3, "4":4, "5":5 };
+const SELECT_KEYS = { "q":1, "w":2, "e":3, "r":4, "t":5 };
+const CH_LABELS = { 1:"Opening", 2:"BGM-A", 3:"Bridge", 4:"BGM-B", 5:"Ending" };
+
+let flashTimer = null;
+function showFlash(text, color) {
+  const el = document.getElementById("key-flash");
+  if(!el) return;
+  el.textContent = text;
+  el.style.borderLeft = color ? "4px solid " + color : "none";
+  el.classList.add("show");
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => el.classList.remove("show"), 600);
+}
+
+function selectChannel(id) {
+  selectedCh = id;
+  document.querySelectorAll(".strip").forEach(el => el.classList.remove("selected"));
+  const el = document.getElementById("strip-" + id);
+  if(el) el.classList.add("selected");
+}
+
+document.addEventListener("keydown", (e) => {
+  // Don't trigger if typing in an input
+  if(e.target.tagName === "INPUT" && e.target.type !== "range") return;
+
+  const key = e.key.toLowerCase();
+
+  // Space = ALL STOP
+  if(key === " ") {
+    e.preventDefault();
+    stopAll();
+    showFlash("■ ALL STOP", "#E83A3A");
+    return;
+  }
+
+  // Ctrl + 1-5 = Fade out stop
+  if(e.ctrlKey && KEY_TO_CH[key]) {
+    e.preventDefault();
+    const id = KEY_TO_CH[key];
+    const s = state[id];
+    selectChannel(id);
+    fadeOutStop(s);
+    showFlash("FO⏹ " + CH_LABELS[id], s.color);
+    return;
+  }
+
+  // Shift + 1-5 = Fade in play
+  if(e.shiftKey && KEY_TO_CH[key]) {
+    e.preventDefault();
+    const id = KEY_TO_CH[key];
+    const s = state[id];
+    selectChannel(id);
+    fadeInPlay(id);
+    showFlash("▶FI " + CH_LABELS[id], s.color);
+    return;
+  }
+
+  // 1-5 = Toggle play/pause
+  if(KEY_TO_CH[key] && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    const id = KEY_TO_CH[key];
+    const s = state[id];
+    selectChannel(id);
+    togglePlay(id);
+    showFlash((s.playing ? "▶ " : "⏸ ") + CH_LABELS[id], s.color);
+    return;
+  }
+
+  // Q W E R T = Select channel
+  if(SELECT_KEYS[key] && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    const id = SELECT_KEYS[key];
+    selectChannel(id);
+    showFlash("SELECT " + CH_LABELS[id], state[id].color);
+    return;
+  }
+
+  // Up/Down = volume adjust selected channel
+  if(key === "arrowup" || key === "arrowdown") {
+    e.preventDefault();
+    const s = state[selectedCh];
+    if(!s) return;
+    const delta = key === "arrowup" ? 0.05 : -0.05;
+    s.volume = Math.round(Math.min(1, Math.max(0, s.volume + delta)) * 100) / 100;
+    if(s.gainNode) s.gainNode.gain.value = s.muted ? 0 : s.volume * masterVol;
+    // Update fader slider
+    const strip = document.getElementById("strip-" + selectedCh);
+    if(strip) { const slider = strip.querySelector(".fader-center input"); if(slider) slider.value = s.volume; }
+    const dbEl = document.getElementById("db-" + selectedCh);
+    if(dbEl) dbEl.textContent = dbFromLinear(s.volume) + " dB";
+    showFlash(CH_LABELS[selectedCh] + " " + dbFromLinear(s.volume) + "dB", s.color);
+    return;
+  }
+
+  // M = Mute selected
+  if(key === "m" && !e.ctrlKey && !e.shiftKey) {
+    e.preventDefault();
+    toggleMute(selectedCh);
+    const s = state[selectedCh];
+    showFlash((s.muted ? "MUTE " : "UNMUTE ") + CH_LABELS[selectedCh], s.color);
+    return;
+  }
+
+  // L = Loop selected
+  if(key === "l" && !e.ctrlKey && !e.shiftKey) {
+    e.preventDefault();
+    toggleLoop(selectedCh);
+    const s = state[selectedCh];
+    showFlash((s.loop ? "LOOP ON " : "LOOP OFF ") + CH_LABELS[selectedCh], s.color);
+    return;
+  }
+});
+
+init();
+selectChannel(1);
+</script>
+</body>
+</html>
